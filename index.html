@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Arqueig de caixa</title>
+<style>
+:root{color-scheme:light;--bg:#eef1ee;--card:#fff;--ink:#17241f;--line:#c9d3cd;--ok:#14703f;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111815;--card:#1a2420;--ink:#e8efeb;--line:#3a4b43;--ok:#63d394;--bad:#ff8a80}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation}
+main{height:100%;max-width:30rem;margin:auto;display:flex;flex-direction:column;gap:4px;padding:calc(28px + env(safe-area-inset-top)) 8px calc(4px + env(safe-area-inset-bottom))}
+header{display:flex;flex-wrap:wrap;white-space:nowrap;column-gap:8px;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ink)}
+#total{font-size:38px;font-weight:800}
+#diff{font-size:20px;font-weight:700;text-align:right}
+input,button,summary{font:16px system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;min-width:0}
+input{width:100%;height:100%;text-align:center;padding:0}
+#notes{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+#notes label{display:flex;flex-direction:column;text-align:center;gap:2px}
+#notes input{height:34px}
+.d{display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--c);color:#17241f;border-radius:5px;min-height:20px}
+.row{display:grid;grid-template-columns:3.2rem 1fr 1fr 5.8rem;gap:4px}
+.head{font-size:12px;text-align:center}
+#coins{flex:1;min-height:0;display:grid;grid-template-rows:repeat(8,minmax(0,1fr));gap:3px}
+#coins .row{min-height:0}
+.t{align-self:center;text-align:right;font-weight:600;white-space:nowrap;font-size:17px}
+.pair{display:grid;grid-template-columns:auto 3.2rem auto 3.2rem auto minmax(0,1fr);gap:5px;height:34px;align-items:center;white-space:nowrap}
+.pair input{height:34px}
+.red{color:#d71920;font-size:24px;font-weight:900;line-height:1}
+.f{display:flex;align-items:center;gap:6px;height:34px;white-space:nowrap}
+.bar{display:grid;grid-template-columns:auto 1fr 1fr 1.3fr;gap:4px;height:38px;position:relative}
+.bar button,summary{height:38px;cursor:pointer}
+summary{list-style:none;display:flex;align-items:center;justify-content:center}
+summary::-webkit-details-marker{display:none}
+summary{white-space:nowrap}
+#fons{width:3rem}
+#hist{position:absolute;bottom:42px;left:0;right:0;max-height:50vh;overflow-y:auto;background:var(--card);border:1px solid var(--ink);border-radius:8px;padding:8px}
+#hist p{padding:5px 0;border-bottom:1px solid var(--line)}
+.main{background:var(--ink);color:var(--bg)}
+</style>
+</head>
+<body>
+<main>
+<header><div id="total"></div><div id="diff" role="status"></div></header>
+<div id="notes"></div>
+<div class="row head"><b>Moneda</b><b>Cartutxos</b><b>Unitats</b><b class="t">Total</b></div>
+<div id="coins"></div>
+<div class="pair">
+  <label for="once">ONCE</label><input id="once" inputmode="numeric" maxlength="2">
+  <label for="roja" class="red" aria-label="Creu Roja">&#10010;&#xFE0E;</label><input id="roja" inputmode="numeric" maxlength="2">
+  <label for="altres" aria-label="Altres">❓</label><input id="altres" type="text">
+</div>
+<div class="bar">
+  <label class="f">Fons <input id="fons" inputmode="decimal" aria-label="Fons en euros">€</label>
+  <button class="main" id="save">Desa</button>
+  <button id="reset">A zero</button>
+  <details><summary>Historial ▾</summary><div id="hist"></div></details>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const NOTES=[[10000,'#a9d5a0'],[5000,'#f3bd7d'],[2000,'#9fc4ea'],[1000,'#eea3a0'],[500,'#c9cdd1']];
+// valor en cèntims, color del cartutx, unitats per cartutx
+const COINS=[[200,'#ffffff',25],[100,'#f7e36b',25],[50,'#8fd48f',40],[20,'#f6ad62',40],[10,'#93c2f0',40],[5,'#f29290',50],[2,'#c9aee8',50],[1,'#c4c8cc',50]];
+const eur=c=>(c/100).toLocaleString('ca-ES',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'})+' €';
+const cents=v=>Math.round(parseFloat(String(v).replace(',','.'))*100)||0;
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const FIELDS=['fons','once','roja','altres'];
+let S=Object.assign({q:{},c:{},fons:'100',once:'',roja:'',altres:''},load('caixa',{}));
+let H=load('caixa-hist',[]);
+const name=v=>v>=100?v/100+' €':v+' c';
+const field=(key,v,label)=>`<input inputmode="numeric" maxlength="3" data-k="${key}" data-v="${v}" aria-label="${label} de ${name(v)}" placeholder="0">`;
+NOTES.forEach(([v,c])=>$('notes').insertAdjacentHTML('beforeend',`<label><span class="d" style="--c:${c}">${name(v)}</span>${field('q',v,'Unitats')}</label>`));
+COINS.forEach(([v,c])=>$('coins').insertAdjacentHTML('beforeend',`<div class="row"><span class="d" style="--c:${c};border:1px solid var(--line)">${name(v)}</span>${field('c',v,'Cartutxos')}${field('q',v,'Unitats')}<span class="t" id="t${v}"></span></div>`));
+document.querySelectorAll('input[data-k]').forEach(i=>{
+  i.value=S[i.dataset.k][i.dataset.v]||'';
+  i.onfocus=()=>i.select();
+  i.oninput=()=>{i.value=i.value.replace(/\D/g,'').slice(0,3);S[i.dataset.k][i.dataset.v]=+i.value;update()};
+});
+FIELDS.forEach(k=>{$(k).value=S[k];$(k).oninput=()=>{if(k==='once'||k==='roja')$(k).value=$(k).value.replace(/\D/g,'').slice(0,2);S[k]=$(k).value;update()}});
+const value=(v,u=0)=>v*((S.q[v]||0)+u*(S.c[v]||0));
+const total=()=>NOTES.reduce((s,[v])=>s+value(v),0)+COINS.reduce((s,[v,,u])=>s+value(v,u),0);
+function update(){
+  const t=total(),d=t-cents(S.fons);
+  COINS.forEach(([v,,u])=>$('t'+v).textContent=eur(value(v,u)));
+  $('total').textContent=eur(t);
+  $('diff').textContent=d?(d>0?'Sobren ':'Falten ')+eur(Math.abs(d)):'Quadra';
+  $('diff').style.color=d<0?'var(--bad)':'var(--ok)';
+  store('caixa',S);
+}
+function history(){
+  const days=[],box=$('hist');box.textContent='';
+  H.forEach(h=>{
+    const day=h.d.split(',')[0];
+    if(!days.includes(day))days.push(day);
+    if(days.indexOf(day)>4)return;
+    const p=document.createElement('p'),d=h.t-h.f;
+    p.textContent=`${h.d}: ${eur(h.t)} (${d>0?'+':''}${eur(d)})`+(h.on?` · ONCE ${h.on}`:'')+(h.cr?` · ✚ ${h.cr}`:'')+(h.a?` · Altres: ${h.text??eur(h.a)}`:h.text?` · Altres: ${h.text}`:'');
+    box.append(p);
+  });
+  if(!H.length)box.textContent='Encara no hi ha cap arqueig desat.';
+}
+let timer;
+const flash=(b,text,back)=>{b.textContent=text;clearTimeout(b.t);b.t=setTimeout(()=>b.textContent=back,2000)};
+$('save').onclick=()=>{
+  H.unshift({d:new Date().toLocaleString('ca-ES'),t:total(),f:cents(S.fons),on:S.once,cr:S.roja,text:S.altres,q:{...S.q},c:{...S.c}});
+  flash($('save'),store('caixa-hist',H)?'Desat ✓':'Error','Desa');
+  history();
+};
+$('reset').onclick=()=>{
+  const b=$('reset');
+  if(b.textContent!=='Segur?'){flash(b,'Segur?','A zero');return}
+  clearTimeout(b.t);b.textContent='A zero';
+  S={q:{},c:{},fons:S.fons,once:'',roja:'',altres:''};
+  document.querySelectorAll('input[data-k]').forEach(i=>i.value='');
+  FIELDS.forEach(k=>$(k).value=S[k]);update();
+};
+update();history();
+</script>
+</body>
+</html>
